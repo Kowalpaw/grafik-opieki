@@ -109,7 +109,7 @@ function draw(){
     const dt=document.createElement('div');dt.className='date';
     const b=document.createElement('b');b.textContent=i+1;
     dt.append(b,d.toLocaleDateString('pl',{weekday:'short'}));el.append(dt);
-    for(const [pora,label] of [['rano','Poranek'],['wieczor','Wieczór']]){
+    for(const [pora,label] of [['rano','Poranek'],['wieczor','Popołudnie / wieczór']]){
       const o=taken?.get(key+pora), s=document.createElement('button'), sm=document.createElement('small');
       s.className='slot'+(o?' taken':'')+(o&&same(o,me())?' mine':'');
       s.disabled=past||!taken; s.dataset.k=key+pora;
