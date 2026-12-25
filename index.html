@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Opieka nad dziadkami</title>
+<meta name="theme-color" content="#1f4d3a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Dziadkowie">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#fff8ea;--ink:#20302a;--green:#1f4d3a;--line:#dccfb2;--mute:#66705f;--mine:#f6b93b;--taken:#d8e6dc}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:var(--green);color:#fff;padding:20px 16px}
+.in{max-width:1200px;margin:auto}
+h1{margin:0 0 12px;font-size:28px;line-height:1.1}
+label{display:block;margin-bottom:6px}
+input{width:100%;max-width:420px;height:52px;padding:0 14px;border:0;border-radius:10px;font:inherit;font-size:20px;background:#fff;color:var(--ink)}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid #d2691e;outline-offset:2px}
+main{padding:0 16px 90px}
+nav{display:flex;align-items:center;justify-content:space-between;padding:14px 0;position:sticky;top:0;background:var(--bg);z-index:1}
+nav h2{margin:0;font-size:22px}
+nav button{width:52px;height:48px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:24px}
+nav button:disabled{opacity:.3}
+.day{display:grid;grid-template-columns:62px 1fr 1fr;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.date{align-self:center;line-height:1.15}.date b{font-size:22px;display:block}
+.we .date{color:#a63c14}.today .date b{text-decoration:underline;text-underline-offset:4px}
+.slot{min-height:58px;border:1.5px dashed #a89b7c;border-radius:10px;background:transparent;padding:6px 10px;text-align:left;overflow-wrap:anywhere}
+.slot small{display:block;font-size:14px;color:var(--mute)}
+.slot.taken{background:var(--taken);border:1.5px solid var(--taken);font-weight:600}
+.slot.mine{background:var(--mine);border-color:var(--mine)}
+.slot.mine small,.slot.taken small{color:inherit;font-weight:400}
+.slot:disabled{cursor:default;opacity:.55}
+.past{display:none}
+@media(min-width:900px){
+ #days{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
+ .day{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;padding:8px;background:#fffdf7}
+ .date{align-self:auto;display:flex;gap:8px;align-items:baseline}
+ .past{display:flex;opacity:.5}
+}
+#msg{position:fixed;left:16px;right:16px;bottom:16px;max-width:520px;margin:auto;background:#20302a;color:#fff;padding:14px 16px;border-radius:12px;z-index:3}
+dialog{border:0;border-radius:16px;padding:22px;max-width:360px;width:calc(100% - 32px);color:var(--ink)}
+dialog::backdrop{background:#0008}
+dialog p{margin:0 0 18px}
+dialog div{display:flex;gap:10px}
+dialog button{flex:1;min-height:50px;border-radius:10px;border:1px solid var(--line);background:#fff}
+#yes{background:#a63c14;border-color:#a63c14;color:#fff}
+</style>
+</head>
+<body>
+<header><div class="in">
+<h1>Opieka nad dziadkami</h1>
+<label for="who">Wpisz swoje imię, a potem klikaj wolne terminy</label>
+<input id="who" maxlength="40" autocomplete="given-name" placeholder="Twoje imię">
+</div></header>
+<main class="in">
+<nav><button id="prev" aria-label="Poprzedni miesiąc">‹</button><h2 id="month"></h2><button id="next" aria-label="Następny miesiąc">›</button></nav>
+<div id="days"></div>
+<p id="nolink" hidden>Ten adres jest niepełny. Otwórz cały link, który dostałeś od rodziny.</p>
+</main>
+<div id="msg" role="status" hidden></div>
+<dialog id="dlg"><p id="q"></p><div><button id="no">Zostaw</button><button id="yes">Zwolnij</button></div></dialog>
+<script>
+{
+// Klucz publiczny Supabase może być jawny. Kod grafiku NIE: przychodzi w linku (?g=...).
+const URL_='https://goyonzsgatwnpzntklng.supabase.co', KEY='sb_publishable_iDJ5K5kefYcat8k16WiZaA_E2fCotJN';
+let KOD=new URLSearchParams(location.search).get('g')||'';
+try{if(KOD)localStorage.setItem('opieka-kod',KOD);else{KOD=localStorage.getItem('opieka-kod')||'';if(KOD)history.replaceState(null,'','?g='+encodeURIComponent(KOD))}}catch{}
+const $=i=>document.getElementById(i), who=$('who');
+const pad=n=>String(n).padStart(2,'0'), iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const now=new Date(); let shift=0, seq=0, timer, busy=false;
+let taken=null; // null = jeszcze nie wczytano
+const first=()=>new Date(now.getFullYear(),now.getMonth()+shift,1);
+const last=()=>new Date(now.getFullYear(),now.getMonth()+shift+1,0);
+const me=()=>who.value.trim(), same=(a,b)=>a.toLocaleLowerCase('pl')===b.toLocaleLowerCase('pl');
+try{who.value=localStorage.getItem('opieka-imie')||''}catch{}
+
+function say(t){const m=$('msg');m.textContent=t;m.hidden=false;clearTimeout(timer);timer=setTimeout(()=>m.hidden=true,4500)}
+async function rpc(name,args){
+  const r=await fetch(`${URL_}/rest/v1/rpc/${name}`,{method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},body:JSON.stringify({p_kod:KOD,...args}),signal:AbortSignal.timeout(12000)});
+  if(!r.ok)throw new Error(await r.text());
+  return r.json();
+}
+async function load(){
+  if(!KOD)return;
+  const s=++seq;
+  try{
+    const rows=await rpc('opieka_lista',{p_od:iso(first()),p_do:iso(last())});
+    if(s!==seq)return; // w międzyczasie zmieniono miesiąc
+    taken=new Map(rows.map(r=>[r.dzien+r.pora,r.osoba]));draw();
+  }catch(e){if(s===seq)say('Brak połączenia. Grafik może być nieaktualny.')}
+}
+function draw(){
+  const f=first(), n=last().getDate(), today=iso(new Date()), box=$('days');
+  const focus=document.activeElement?.dataset?.k;
+  $('month').textContent=f.toLocaleDateString('pl',{month:'long',year:'numeric'});
+  $('prev').disabled=shift<=0; $('next').disabled=shift>=12;
+  box.replaceChildren(...Array.from({length:n},(_,i)=>{
+    const d=new Date(f.getFullYear(),f.getMonth(),i+1), key=iso(d), el=document.createElement('div'), past=key<today;
+    el.className='day'+(past?' past':'')+(key===today?' today':'')+(d.getDay()%6?'':' we');
+    if(!i)el.style.gridColumnStart=innerWidth>=900?(d.getDay()+6)%7+1:'';
+    const dt=document.createElement('div');dt.className='date';
+    const b=document.createElement('b');b.textContent=i+1;
+    dt.append(b,d.toLocaleDateString('pl',{weekday:'short'}));el.append(dt);
+    for(const [pora,label] of [['rano','Poranek'],['wieczor','Wieczór']]){
+      const o=taken?.get(key+pora), s=document.createElement('button'), sm=document.createElement('small');
+      s.className='slot'+(o?' taken':'')+(o&&same(o,me())?' mine':'');
+      s.disabled=past||!taken; s.dataset.k=key+pora;
+      sm.textContent=label; s.append(sm,o||(past?'–':taken?'Wolne':'…'));
+      s.onclick=()=>click(key,pora,label,o,d); el.append(s);
+    }
+    return el;
+  }));
+  if(focus)box.querySelector(`[data-k="${focus}"]`)?.focus({preventScroll:true});
+}
+function ask(t){
+  $('q').textContent=t;const g=$('dlg');g.returnValue='';g.showModal();
+  return new Promise(r=>g.addEventListener('close',()=>r(g.returnValue==='tak'),{once:true}));
+}
+$('yes').onclick=()=>$('dlg').close('tak'); $('no').onclick=()=>$('dlg').close('');
+async function click(dzien,pora,label,osoba,d){
+  if(busy)return;
+  const when=`${d.toLocaleDateString('pl',{weekday:'long',day:'numeric',month:'long'})}, ${label.toLowerCase()}`;
+  if(!osoba&&!me()){who.focus();scrollTo({top:0});say('Najpierw wpisz swoje imię.');return}
+  busy=true;
+  try{
+    if(osoba){
+      if(!await ask(`${when}: ${osoba}. Zwolnić ten termin?`))return;
+      const ok=await rpc('opieka_zwolnij',{p_dzien:dzien,p_pora:pora,p_osoba:osoba});
+      say(ok?`Zwolniono: ${when}`:'Ten termin zmienił się w międzyczasie.');
+    }else{
+      const ok=await rpc('opieka_zapisz',{p_dzien:dzien,p_pora:pora,p_osoba:me()});
+      say(ok?`Zapisano: ${when}`:'Ktoś był szybszy, termin jest już zajęty.');
+    }
+    await load();
+  }catch(e){say('Nie udało się zapisać. Spróbuj ponownie.')}
+  finally{busy=false}
+}
+const go=n=>{shift+=n;taken=null;draw();load()};
+$('prev').onclick=()=>go(-1); $('next').onclick=()=>go(1);
+who.oninput=()=>{if(!KOD)return;try{localStorage.setItem('opieka-imie',me())}catch{}draw()};
+matchMedia('(min-width:900px)').addEventListener('change',()=>KOD&&draw());
+setInterval(()=>{if(!document.hidden&&!busy)load()},15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy)load()});
+if(KOD){draw();load()}else{$('nolink').hidden=false;document.querySelector('nav').hidden=true;who.disabled=true}
+}
+</script>
+</body>
+</html>
